@@ -49,7 +49,15 @@ STEPS = [
     (os.path.join(HERE, "build_si.py"), HERE,
      "Supplementary Information", False),
     (os.path.join(HERE, "build_jtb.py"), HERE,
-     "manuscript, highlights, cover letter", "figures"),
+     "manuscript as first submitted, highlights, cover letter", "figures"),
+    (os.path.join(HERE, "make_v2_source.py"), HERE,
+     "revised manuscript source (v2)", False),
+    (os.path.join(HERE, "make_pre_source.py"), HERE,
+     "revised manuscript source, final layout", False),
+    (os.path.join(HERE, "build_sm.py"), HERE,
+     "Supplemental Material, intervals rounded outward", False),
+    (os.path.join(HERE, "build_pre.py"), HERE,
+     "revised manuscript", "figures"),
 ]
 
 

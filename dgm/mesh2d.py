@@ -176,3 +176,15 @@ def annulus_mesh(r_in, r_out, n_in=40, n_out=120, n_radial=18, seed=0):
     inner = np.where(np.abs(rr - r_in) < 1e-9)[0]
     outer = np.where(np.abs(rr - r_out) < 1e-9)[0]
     return mesh, inner, outer
+
+
+def element_gradients_2d(mesh, phi):
+    """Constant gradient of a nodal field per triangle; returns (grad(nt,2), area(nt,))."""
+    P = mesh.points; T = mesh.tris
+    x = P[T, 0]; y = P[T, 1]
+    sd = (x[:, 1] - x[:, 0]) * (y[:, 2] - y[:, 0]) - (x[:, 2] - x[:, 0]) * (y[:, 1] - y[:, 0])
+    b = np.stack([y[:, 1] - y[:, 2], y[:, 2] - y[:, 0], y[:, 0] - y[:, 1]], 1)
+    c = np.stack([x[:, 2] - x[:, 1], x[:, 0] - x[:, 2], x[:, 1] - x[:, 0]], 1)
+    gx = (b * phi[T]).sum(1) / sd
+    gy = (c * phi[T]).sum(1) / sd
+    return np.stack([gx, gy], 1), 0.5 * np.abs(sd)

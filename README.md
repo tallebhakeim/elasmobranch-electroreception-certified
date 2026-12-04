@@ -27,7 +27,8 @@ About two minutes. The run reports what succeeded, what was skipped and why, and
 | `scripts/` | the model and figure scripts for the article |
 | `sensitivity_lorenzini.py` | the sensitivity and robustness campaign |
 | `make_sensitivity_figures.py` | figures S1 to S4 |
-| `build_si.py`, `build_jtb.py` | the supplementary information and the manuscript |
+| `build_si.py`, `build_jtb.py` | the supplementary information and the manuscript as first submitted (August 2026) |
+| `make_v2_source.py`, `make_pre_source.py`, `build_sm.py`, `build_pre.py` | the revised manuscript (December 2026) and its Supplemental Material; they supersede the two above |
 | `reproduce_all.py` | entry point, runs all of the above in order |
 | `meshes/` | the two surface models, see `meshes/README.md` |
 | `LICENSE` | MIT for the code; the surface models keep their own CC BY-NC 4.0 |
@@ -42,6 +43,15 @@ divergence-conforming RT0 flux solve under-estimates it. The exact value lies be
 This is what lets a comparison be settled outright: when the bracket computed with the gel
 canal and the bracket computed without it are disjoint, the ordering holds for the exact
 solution and not merely for the computed one.
+
+## Revision of December 2026 (v1.1.0)
+
+The revised manuscript states the research questions first, writes out the two finite-element
+solves step by step, and explains how to read the intervals. One correction concerns the
+numbers: guaranteed intervals are now rounded outward (lower bounds down, upper bounds up).
+The first version rounded to nearest, which printed [0.576, 0.603] and [0.353, 0.367] where
+the computed lower bounds are 0.57572 and 0.35296. The computation itself is unchanged, and
+so is the gain interval [1.57, 1.71].
 
 ## Surface models
 
