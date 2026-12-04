@@ -48,6 +48,17 @@ rep("which is a field-model statement of the electrosensory hypothesis for the c
 rep("for the hammerhead they are spread laterally across the ventral cephalofoil, for the manta",
     "for the hammerhead they are spread laterally across the ventral cephalofoil, in line with the ventral pore distribution reported for sphyrnid sharks [11], for the manta")
 
+# inline symbols written with proper sub- and superscripts (display equations are OMML)
+for old, new in (("phi_h", "\u03c6\u2095"), ("J_h", "J\u2095"), ("I_h", "I\u2095"),
+                 ("|J\u2095 + sigma grad phi|^2 / sigma", "|J\u2095 + \u03c3\u2207\u03c6|\u00b2/\u03c3"),
+                 ("2 x 10^-14", "2 \u00d7 10\u207b\u00b9\u2074")):
+    lines_ = s.split("\n")
+    for k_, l_ in enumerate(lines_):
+        if not re.search(r"\(\d+\)$", l_):          # leave the display-equation lines alone
+            lines_[k_] = l_.replace(old, new)
+    s = "\n".join(lines_)
+assert "_h" not in "\n".join(l for l in s.split("\n") if not re.search(r"\(\d+\)$", l))
+
 # end matter
 a = s.index("## Supplementary information"); b = s.index("## References")
 end = """## Data availability
