@@ -16,7 +16,7 @@ pip install -r requirements.txt
 python3 reproduce_all.py
 ```
 
-About two minutes. The run reports what succeeded, what was skipped and why, and writes
+About five minutes. The run reports what succeeded, what was skipped and why, and writes
 `reproduce_all.log`.
 
 ## What is where
@@ -29,6 +29,8 @@ About two minutes. The run reports what succeeded, what was skipped and why, and
 | `make_sensitivity_figures.py` | figures S1 to S4 |
 | `build_si.py`, `build_jtb.py` | the supplementary information and the manuscript as first submitted (August 2026) |
 | `make_v2_source.py`, `make_pre_source.py`, `build_sm.py`, `build_pre.py` | the revised manuscript (December 2026) and its Supplemental Material; they supersede the two above |
+| `make_biosystems_source.py`, `build_biosystems.py`, `build_sm_biosystems.py` | the current manuscript and its Supplementary Material (27 December 2026); they supersede the December ones for the three-dimensional levels |
+| `real3d_levels.json`, `real3d_convergence.json` | the three-dimensional receptor levels on five mesh draws, and their refinement from 20 to 10 mm |
 | `reproduce_all.py` | entry point, runs all of the above in order |
 | `meshes/` | the two surface models, see `meshes/README.md` |
 | `LICENSE` | MIT for the code; the surface models keep their own CC BY-NC 4.0 |
@@ -52,6 +54,28 @@ numbers: guaranteed intervals are now rounded outward (lower bounds down, upper 
 The first version rounded to nearest, which printed [0.576, 0.603] and [0.353, 0.367] where
 the computed lower bounds are 0.57572 and 0.35296. The computation itself is unchanged, and
 so is the gain interval [1.57, 1.71].
+
+## Correction of 27 December 2026 (v1.2.0): the three-dimensional levels
+
+Up to v1.1.0 the receptor voltages on the two surface models (hammerhead and manta) came from
+a single tetrahedral mesh with an element size of 20 mm. They are point values and carry no
+bound, and a single mesh gave no measure of their numerical error. `scripts/lorenzini_real.py`
+now solves five mesh draws at 15 mm and reports the mean and the range, and
+`python3 scripts/lorenzini_real.py --convergence` refines one draw from 20 to 10 mm (about
+fifteen minutes, not part of `reproduce_all.py`; its output `real3d_convergence.json` is
+committed).
+
+What changed in the article: the navigation baseline at the wing tips of the hammerhead is
+7.9 uV (it was printed as 8.7, one tip of one mesh); the prey peak is given with its range and
+is stated not to be converged (it was printed as 214 nV, the highest value of the series); the
+ratio of prey peaks between the two animals is no longer claimed (it was printed as 1.9); the
+"factor of thirteen from centre to tip" is withdrawn, the central value being mesh error. The
+ratio of 1.6 in navigation baseline between the two body plans stands. The canal radius of the
+three-dimensional meshes, 20 mm, is now stated. Nothing changes in the guaranteed intervals of
+the plane model.
+
+The run is now reproducible from one execution to the next: the generator that trimesh uses
+for ambiguous rays is seeded.
 
 ## Surface models
 

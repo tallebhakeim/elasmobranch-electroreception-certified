@@ -130,6 +130,9 @@ def build_real(species, mesh, amp, h=0.020, seed=0):
         for s in np.linspace(0, 1, 12):
             extra.append(pore + s*(recv-pore) + rng.normal(0, R_CAN*0.4, 3))
     P = np.unique(np.round(np.vstack([P, np.array(extra)]), 5), axis=0)
+    # trimesh re-casts ambiguous rays in a direction drawn from numpy's global generator;
+    # seed it, otherwise two runs of the same seed classify a few nodes differently.
+    np.random.seed(seed)
     in_node = mesh.contains(P)
     m = TetMesh(P, Delaunay(P).simplices)
     inside = in_node[m.tets].mean(1) >= 0.5
@@ -142,10 +145,21 @@ def build_real(species, mesh, amp, h=0.020, seed=0):
     return m, sig, (lo, hi), inside
 
 
-def solve_species(species, h=0.020):
+# Element size and mesh draws of the three-dimensional runs. The interior nodes are jittered
+# by a seeded pseudo-random offset, so each seed is a different mesh of the same geometry.
+# The receptor voltages are point values and are not bracketed: they are reported as the mean
+# and the range over the draws, and the refinement run (--convergence) shows how they move
+# with the element size.
+H_3D = 0.015
+SEEDS = (0, 1, 2, 3, 4)
+H_CONV = (0.020, 0.015, 0.012, 0.010)
+OUTDIR = os.environ.get("LORENZINI_OUTDIR", os.path.dirname(FIGDIR))
+
+
+def solve_species(species, h=H_3D, seed=0):
     mesh = load(species); amp = ampullae(species, mesh)
-    m, sig, box, inside = build_real(species, mesh, amp, h=h)
-    print(f"  {species}: np={m.np} nt={m.nt}", flush=True)
+    m, sig, box, inside = build_real(species, mesh, amp, h=h, seed=seed)
+    print(f"  {species}: h={h*1e3:.0f} mm seed={seed} np={m.np} nt={m.nt}", flush=True)
     K, bnd, free, lu = LS.factor(m, sig, box)
     # reference: a deep tissue node near the body interior
     incen = m.points[m.tets][inside].mean(1).mean(0)
@@ -161,7 +175,71 @@ def solve_species(species, h=0.020):
     VrE = vr(LS.solve_dipole(m, K, bnd, free, lu, prey+[0, dd/2, 0], prey-[0, dd/2, 0], I))
     pores = np.array([p for _, p, _ in amp])
     return dict(species=species, ys=np.array([a[0] for a in amp]), VrB=VrB, VrE=VrE, pores=pores,
-                surf=mesh, m=m, sig=sig, amp=amp, Emot=Emot)
+                surf=mesh, m=m, sig=sig, amp=amp, Emot=Emot, h=h, seed=seed)
+
+
+def summary(B, E):
+    """Three scalars of one run, in nV: navigation baseline at the two outermost ampullae
+    (their mean), at the central ampulla, and the largest prey response."""
+    B, E = np.abs(B)*1e9, np.abs(E)*1e9
+    return dict(nav_tip=float((B[0]+B[-1])/2), nav_centre=float(B[len(B)//2]),
+                prey_max=float(E.max()))
+
+
+def solve_ensemble(species, h=H_3D, seeds=SEEDS):
+    """Same geometry, several mesh draws. Returns the first run (mesh, figure 1) with the
+    per-ampulla mean, minimum and maximum of |Vr| over the draws."""
+    runs = [solve_species(species, h=h, seed=s) for s in seeds]
+    d = runs[0]
+    for k in ("VrB", "VrE"):
+        A = np.abs(np.array([r[k] for r in runs]))
+        d[k+"_all"] = A; d[k] = A.mean(0); d[k+"_lo"] = A.min(0); d[k+"_hi"] = A.max(0)
+    d["runs"] = [dict(seed=r["seed"], np=int(r["m"].np), nt=int(r["m"].nt),
+                      **summary(r["VrB"], r["VrE"])) for r in runs[1:]]
+    d["runs"].insert(0, dict(seed=seeds[0], np=int(d["m"].np), nt=int(d["m"].nt),
+                             **summary(d["VrB_all"][0], d["VrE_all"][0])))
+    return d
+
+
+def _stat(v):
+    v = np.asarray(v, float)
+    return dict(mean=float(v.mean()), min=float(v.min()), max=float(v.max()))
+
+
+def write_levels(R):
+    import json
+    out = dict(h_mm=H_3D*1e3, seeds=list(SEEDS), canal_radius_mm=R_CAN*1e3,
+               canal_length_mm=CANAL_LEN*1e3, body_length_m=L_TARGET)
+    for sp, d in R.items():
+        out[sp] = dict(runs=d["runs"],
+                       VrB_nV=(d["VrB_all"]*1e9).round(1).tolist(),
+                       VrE_nV=(d["VrE_all"]*1e9).round(1).tolist(),
+                       **{k: _stat([r[k] for r in d["runs"]])
+                          for k in ("nav_tip", "nav_centre", "prey_max")})
+    out["ratio_nav_tip"] = _stat([a["nav_tip"]/b["nav_tip"] for a, b in
+                                  zip(R["hammerhead"]["runs"], R["manta"]["runs"])])
+    out["ratio_prey_max"] = _stat([a["prey_max"]/b["prey_max"] for a, b in
+                                   zip(R["hammerhead"]["runs"], R["manta"]["runs"])])
+    f = os.path.join(OUTDIR, "real3d_levels.json")
+    json.dump(out, open(f, "w"), indent=1)
+    print("-> real3d_levels.json")
+    return out
+
+
+def convergence():
+    """Refinement at a fixed draw (seed 0). Slow: about fifteen minutes."""
+    import json
+    out = dict(seed=0, canal_radius_mm=R_CAN*1e3)
+    for sp in ("hammerhead", "manta"):
+        rows = []
+        for h in H_CONV:
+            r = solve_species(sp, h=h, seed=0)
+            rows.append(dict(h_mm=h*1e3, np=int(r["m"].np), nt=int(r["m"].nt),
+                             **summary(r["VrB"], r["VrE"])))
+            print("   ", rows[-1], flush=True)
+        out[sp] = rows
+    json.dump(out, open(os.path.join(OUTDIR, "real3d_convergence.json"), "w"), indent=1)
+    print("-> real3d_convergence.json")
 
 
 ART = "/Users/talleb/Desktop/à faire/article/article 7"
@@ -171,21 +249,29 @@ COL = {"nav": "#185FA5", "prey": "#A32D2D"}
 def fig_eb(d):  # Figure 5: E+B on the real hammerhead
     import matplotlib.pyplot as plt
     VrB, VrE, y = np.abs(d["VrB"])*1e9, np.abs(d["VrE"])*1e9, d["ys"]
+    eB = np.array([VrB-d["VrB_lo"]*1e9, d["VrB_hi"]*1e9-VrB])
+    eE = np.array([VrE-d["VrE_lo"]*1e9, d["VrE_hi"]*1e9-VrE])
+    ek = dict(ecolor="0.2", elinewidth=0.9, capsize=2.5)
     fig, ax = plt.subplots(1, 2, figsize=(13, 5))
     x = np.arange(len(y)); w = 0.38
-    ax[0].bar(x-w/2, VrB, w, color=COL["nav"], label="B: navigation (v x B, uniform)")
-    ax[0].bar(x+w/2, VrE, w, color=COL["prey"], label="E: prey dipole (localised)")
+    ax[0].bar(x-w/2, VrB, w, yerr=eB, error_kw=ek, color=COL["nav"],
+              label="B: navigation (v x B, uniform)")
+    ax[0].bar(x+w/2, VrE, w, yerr=eE, error_kw=ek, color=COL["prey"],
+              label="E: prey dipole")
     ax[0].axhline(THRESH*0.05*1e9, color="k", ls="--", lw=1, label="~receptor floor")
     ax[0].set_yscale("log"); ax[0].set_xlabel("ampulla (lateral position on the cephalofoil)")
     ax[0].set_ylabel("|receptor voltage| (nV)")
     ax[0].set_title("(a) Levels per ampulla on the hammerhead cephalofoil")
     ax[0].legend(fontsize=8); ax[0].grid(alpha=.3, axis="y")
-    ax[1].plot(y, VrB, "o-", color=COL["nav"], label="navigation (uniform)")
-    ax[1].plot(y, VrE, "s-", color=COL["prey"], label="prey (localised)")
+    ax[1].errorbar(y, VrB, yerr=eB, fmt="o-", capsize=2.5, color=COL["nav"],
+                   label="navigation (uniform)")
+    ax[1].errorbar(y, VrE, yerr=eE, fmt="s-", capsize=2.5, color=COL["prey"],
+                   label="prey (dipole)")
     ax[1].set_xlabel("ampulla lateral position Y (m)"); ax[1].set_ylabel("|receptor voltage| (nV)")
-    ax[1].set_title("(b) The wide cephalofoil spreads the array:\nthe uniform field gives a V-shaped baseline, the prey a local peak")
+    ax[1].set_title("(b) The wide cephalofoil spreads the array:\nthe uniform field gives a V-shaped baseline, the prey a low, broad profile")
     ax[1].legend(fontsize=8); ax[1].grid(alpha=.3)
-    fig.suptitle("Electric and magnetic electroreception on a real great hammerhead (certified DGM conduction)", fontsize=12)
+    fig.suptitle("Electric and magnetic levels on the great hammerhead surface model "
+                 f"(mean of {len(d['runs'])} mesh draws, bars: range)", fontsize=12)
     fig.tight_layout(); fig.savefig(os.path.join(FIGDIR, "Fig_shark_EB.png"), dpi=125); plt.close(fig)
     print("-> Fig_shark_EB.png (hammerhead)")
 
@@ -197,11 +283,16 @@ def fig_compare(R):  # Figure 6: real hammerhead vs real manta
         d = R[sp]; VrB, VrE = np.abs(d["VrB"])*1e9, np.abs(d["VrE"])*1e9; n = len(VrB)
         x = np.arange(n); w = 0.38
         a = ax[0, col]
-        a.bar(x-w/2, VrE, w, color=COL["prey"], label="prey (dipole)")
-        a.bar(x+w/2, VrB, w, color=COL["nav"], label="navigation (v x B)")
+        ek = dict(ecolor="0.2", elinewidth=0.9, capsize=2.5)
+        eB = np.array([VrB-d["VrB_lo"]*1e9, d["VrB_hi"]*1e9-VrB])
+        eE = np.array([VrE-d["VrE_lo"]*1e9, d["VrE_hi"]*1e9-VrE])
+        pm = np.mean([r["prey_max"] for r in d["runs"]])
+        nt_ = np.mean([r["nav_tip"] for r in d["runs"]])
+        a.bar(x-w/2, VrE, w, yerr=eE, error_kw=ek, color=COL["prey"], label="prey (dipole)")
+        a.bar(x+w/2, VrB, w, yerr=eB, error_kw=ek, color=COL["nav"], label="navigation (v x B)")
         a.set_yscale("log"); a.set_xlabel("ampulla"); a.set_ylabel("|receptor voltage| (nV)")
         a.set_title(f"({'a' if col==0 else 'b'}) {sp.upper()}: per-ampulla levels\n"
-                    f"prey max {VrE.max():.0f} nV, navigation max {VrB.max():.0f} nV")
+                    f"prey peak {pm:.0f} nV, navigation at the tips {nt_/1e3:.1f} uV")
         a.legend(fontsize=8); a.grid(alpha=.3, axis="y")
         g = ax[1, col]; V = d["surf"].vertices
         g.scatter(V[::6, 0], V[::6, 1], s=0.4, c="#b9c4cc", alpha=.4)   # ventral (X-Y) outline
@@ -211,7 +302,8 @@ def fig_compare(R):  # Figure 6: real hammerhead vs real manta
         g.set_aspect("equal"); g.set_xlabel("X anterior (m)"); g.set_ylabel("Y lateral (m)")
         g.set_title(f"({'c' if col==0 else 'd'}) {sp.upper()} ventral view, ampullae sized by prey response\n"
                     + ("wide cephalofoil spreads the array" if sp == "hammerhead" else "ventral cluster around the mouth"))
-    fig.suptitle("Hammerhead vs manta on real anatomical meshes: the body plan sets the detection geometry (certified DGM)", fontsize=12.5)
+    fig.suptitle("Hammerhead vs manta on the two surface models: the body plan sets the detection geometry "
+                 f"(mean of {len(R['hammerhead']['runs'])} mesh draws, bars: range)", fontsize=12.5)
     fig.tight_layout(); fig.savefig(os.path.join(FIGDIR, "Fig_ray_vs_shark.png"), dpi=125); plt.close(fig)
     print("-> Fig_ray_vs_shark.png (hammerhead vs manta)")
 
@@ -312,8 +404,13 @@ def fig_mesh(d):  # Figure 1: the real tetrahedral mesh on the hammerhead
 
 if __name__ == "__main__":
     import matplotlib; matplotlib.use("Agg")
-    R = {sp: solve_species(sp) for sp in ("hammerhead", "manta")}
-    for sp, d in R.items():
-        print(f"{sp}: nav {d['Emot']*1e6:.0f} uV/m -> |Vr| {np.round(np.abs(d['VrB'])*1e9,0)} nV ; "
-              f"prey max {np.abs(d['VrE']).max()*1e9:.0f} nV")
+    if "--convergence" in sys.argv:
+        convergence(); sys.exit(0)
+    R = {sp: solve_ensemble(sp) for sp in ("hammerhead", "manta")}
+    L = write_levels(R)
+    for sp in R:
+        print(f"{sp}: nav 50 uV/m, mean |Vr| {np.round(R[sp]['VrB']*1e9, 0)} nV ; "
+              + " ; ".join(f"{k} {L[sp][k]['mean']:.0f} [{L[sp][k]['min']:.0f}, {L[sp][k]['max']:.0f}] nV"
+                           for k in ("nav_tip", "nav_centre", "prey_max")))
+    print("ratio hammerhead/manta: nav_tip", L["ratio_nav_tip"], "prey_max", L["ratio_prey_max"])
     fig_mesh(R["hammerhead"]); fig_eb(R["hammerhead"]); fig_compare(R)

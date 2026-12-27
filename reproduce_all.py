@@ -58,6 +58,12 @@ STEPS = [
      "Supplemental Material, intervals rounded outward", False),
     (os.path.join(HERE, "build_pre.py"), HERE,
      "revised manuscript", "figures"),
+    (os.path.join(HERE, "make_biosystems_source.py"), HERE,
+     "current manuscript source, three-dimensional levels from real3d_levels.json", False),
+    (os.path.join(HERE, "build_sm_biosystems.py"), HERE,
+     "current Supplementary Material, tables S7 and S8", False),
+    (os.path.join(HERE, "build_biosystems.py"), HERE,
+     "current manuscript", "figures"),
 ]
 
 
